@@ -1,16 +1,19 @@
+<p align="right"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
+
 # codex-image
 
-用 Codex 命令行（codex exec）的生图功能出一张图，存到指定路径；已有同名图时旧图改名 _v1、_v2… 保留。
+Generate one image with the image generation feature of the Codex CLI (`codex exec`) and save it to a given path. If a file with that name already exists, the old one is renamed to `_v1`, `_v2`, … and kept.
 
-- --ref 可以给多张：第 1 张约定是角色设定图（身份、服装、画风），第 2 张（可选）是要在上面局部修改的定稿。
-- --edit 给出时走「局部修改」模式：构图、机位、光线沿用第 2 张，只改 edit 里写的那一点。
-- 模型和思考强度：环境变量 CODEX_MODEL / CODEX_EFFORT，或 --model / --effort。
-- codex 可执行文件：PATH 里的 codex，或环境变量 CODEX_EXE。
-- 每张约 1–3 分钟，消耗 ChatGPT 额度。生图模型偶尔会拒绝「拉弓、箭搭在弦上」这类特写，换成「指尖搭在弦上、没有箭」之类的状态描述即可。
+- `--ref` can be given several times. By convention the first one is the character sheet (identity, outfit, art style); the optional second one is an approved frame to edit.
+- With `--edit`, the script runs in edit mode: composition, camera and lighting are taken from the second reference, and only what `--edit` describes is changed.
+- Model and reasoning effort: environment variables `CODEX_MODEL` / `CODEX_EFFORT`, or `--model` / `--effort`.
+- Codex executable: `codex` on `PATH`, or the `CODEX_EXE` environment variable. On Windows the Codex desktop app's bundled `codex.exe` is found automatically.
+- Only an image from this run's own Codex session is accepted, so several runs can go in parallel safely.
+- Each image takes about 1–3 minutes and uses your ChatGPT quota. The image model sometimes refuses close-ups such as "drawing a bow with an arrow on the string"; describing a state instead (e.g. "fingertips resting on the string, no arrow") usually works.
 
 ```powershell
 python -I codex_image.py --ref character_sheet.png --prompt-file S10.txt --out stills/S10.png
 python -I codex_image.py --ref sheet.png --ref stills/S10.png --edit "eyes now open" --prompt-file S10.txt --out stills/S10d.png
 ```
 
-依赖：Python 3.11+、Codex CLI 或 Codex 桌面版。许可：MIT。
+Requirements: Python 3.11+, Codex CLI or the Codex desktop app. License: MIT.
