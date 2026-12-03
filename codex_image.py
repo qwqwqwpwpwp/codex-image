@@ -1,13 +1,13 @@
-"""用 Codex 命令行（codex exec）的生图功能出一张图，存到指定路径；已有同名图时旧图改名 _v1、_v2… 保留。
+"""Generate one image with the Codex CLI (`codex exec`) and save it to a path. If an image already exists there, it is renamed with a suffix such as _v1 or _v2.
 
     python -I codex_image.py --ref character_sheet.png --prompt-file S10.txt --out stills/S10.png
     python -I codex_image.py --ref sheet.png --ref stills/S10.png --edit "eyes now open" --prompt-file S10.txt --out stills/S10d.png
 
-- --ref 可以给多张：第 1 张约定是角色设定图（身份、服装、画风），第 2 张（可选）是要在上面局部修改的定稿。
-- --edit 给出时走「局部修改」模式：构图、机位、光线沿用第 2 张，只改 edit 里写的那一点。
-- 模型和思考强度：环境变量 CODEX_MODEL / CODEX_EFFORT，或 --model / --effort。
-- codex 可执行文件：PATH 里的 codex，或环境变量 CODEX_EXE。
-- 每张约 1–3 分钟，消耗 ChatGPT 额度。生图模型偶尔会拒绝「拉弓、箭搭在弦上」这类特写，换成「指尖搭在弦上、没有箭」之类的状态描述即可。
+- --ref can be given several times: the 1st is by convention the character sheet (identity, outfit, art style); the optional 2nd is an approved frame to edit.
+- With --edit the script runs in edit mode: composition, camera position and lighting come from the 2nd reference; only the change specified by --edit is made.
+- Model and reasoning effort: env vars CODEX_MODEL / CODEX_EFFORT, or --model / --effort.
+- Codex executable: `codex` on PATH, or the CODEX_EXE env var.
+- About 1-3 minutes per image; uses your ChatGPT quota. The image model sometimes refuses close-ups like "drawing a bow with an arrow on the string"; describe a state instead, e.g. "fingertips resting on the string, no arrow".
 """
 import argparse
 import os
@@ -43,7 +43,7 @@ def find_codex():
     if exe:
         return exe
     if sys.platform == "win32":
-        # Codex 桌面版（Microsoft Store）自带 codex.exe；安装路径带版本号，每次现查
+        # The Codex desktop app (Microsoft Store) bundles codex.exe; its install path contains the version, so look it up each time
         loc = subprocess.run(
             ["powershell.exe", "-NoProfile", "-Command", "(Get-AppxPackage OpenAI.Codex).InstallLocation"],
             capture_output=True, text=True,
@@ -51,7 +51,7 @@ def find_codex():
         cand = Path(loc) / "app" / "resources" / "codex.exe" if loc else None
         if cand and cand.exists():
             return str(cand)
-    sys.exit("找不到 codex：装 Codex CLI，或设环境变量 CODEX_EXE")
+    sys.exit("codex not found: install the Codex CLI or set the CODEX_EXE env var")
 
 
 def backup_name(dst):
@@ -62,7 +62,7 @@ def backup_name(dst):
 
 
 def publish(img, dst):
-    """先复制到同目录临时文件，再把旧图改名 _vN 保留，最后原子替换；中途失败不会丢旧图。"""
+    """Copy the new image to a temp file in the destination folder, rename the old image with a _vN suffix, and replace the destination atomically. The old image is preserved if publishing fails partway through."""
     tmp = dst.with_name(f".{dst.stem}.{os.getpid()}.tmp{dst.suffix}")
     shutil.copy2(img, tmp)
     try:
@@ -84,12 +84,12 @@ def run_codex(prompt, refs, workdir, log, model=None, effort=None):
     for r in refs:
         cmd += ["-i", str(r)]
     with log.open("w", encoding="utf-8") as fh:
-        # 提示词走 stdin：-i 可以接多个文件，放在它后面的位置参数会被当成图片吞掉
+        # Pass the prompt through stdin: -i accepts multiple files and would treat a following positional argument as an image path
         rc = subprocess.run(cmd, input=prompt.encode("utf-8"), stdout=fh, stderr=subprocess.STDOUT,
                             timeout=1800).returncode
     if rc != 0:
         return None
-    # 只认本次会话的产物：日志里的 session id 就是 generated_images 下的目录名，并行跑也不会拿错
+    # The session ID in the log names the subfolder under generated_images, so each run picks up only its own output
     m = re.search(r"session id: ([0-9a-f-]+)", log.read_text(encoding="utf-8", errors="replace"))
     if not m:
         return None
@@ -99,12 +99,12 @@ def run_codex(prompt, refs, workdir, log, model=None, effort=None):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="用 codex exec 生成一张图")
-    ap.add_argument("--ref", action="append", default=[], help="附图，可重复；第 1 张是设定图")
+    ap = argparse.ArgumentParser(description="Generate one image with codex exec")
+    ap.add_argument("--ref", action="append", default=[], help="reference image, repeatable; the 1st is the character sheet")
     src = ap.add_mutually_exclusive_group()
-    src.add_argument("--prompt-file", help="提示词文件（UTF-8）")
-    src.add_argument("--prompt", help="直接给提示词")
-    ap.add_argument("--edit", help="局部修改模式：只改这里写的内容（需要第 2 张 --ref）")
+    src.add_argument("--prompt-file", help="prompt file (UTF-8)")
+    src.add_argument("--prompt", help="prompt text")
+    ap.add_argument("--edit", help="edit mode: change only what is described here (needs a 2nd --ref)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model", default=os.environ.get("CODEX_MODEL"))
     ap.add_argument("--effort", default=os.environ.get("CODEX_EFFORT"),
@@ -113,13 +113,13 @@ def main():
 
     text = Path(a.prompt_file).read_text(encoding="utf-8") if a.prompt_file else (a.prompt or "")
     if not text and not a.edit:
-        sys.exit("要给 --prompt 或 --prompt-file")
+        sys.exit("Specify --prompt or --prompt-file.")
     for r in a.ref:
         if not Path(r).is_file():
-            sys.exit(f"找不到附图 {r}")
+            sys.exit(f"reference image not found: {r}")
     if a.edit:
         if len(a.ref) < 2:
-            sys.exit("--edit 需要两张 --ref：设定图 + 要修改的定稿")
+            sys.exit("--edit requires at least two --ref arguments: the character sheet first, then the frame to edit.")
         prompt = EDIT_PREFIX + a.edit
         if text:
             prompt += "\n\nFor reference, the new frame should match this description:\n" + text
@@ -133,9 +133,9 @@ def main():
     log = dst.with_name(f".{dst.stem}.{os.getpid()}.log")
     img = run_codex(prompt, a.ref, dst.parent, log, a.model, a.effort)
     if img is None:
-        sys.exit(f"没有生成出图片（或无法确认是本次生成的），看日志 {log}")
+        sys.exit(f"No image was generated, or none could be verified as output from this run. See the log at {log}")
     publish(img, dst)
-    print(f"已保存 {dst}（来源 {img}）")
+    print(f"saved {dst} (from {img})")
 
 
 if __name__ == "__main__":
